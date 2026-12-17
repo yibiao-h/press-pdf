@@ -22,6 +22,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 
 [dependencies.pdf_oxide]
+package = "press-pdf"
 path = ".."
 
 [[bin]]

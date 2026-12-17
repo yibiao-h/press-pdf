@@ -64,7 +64,8 @@ collapsible_match = "allow"
 manual_checked_ops = "allow"
 
 [package]
-name = "pdf_oxide"
+name = "press-pdf"
+publish = false
 version = "0.3.78"
 # MSRV — driven up from 1.82 for v0.3.38. Transitive deps pulled in
 # this release push the floor to 1.88:
@@ -92,10 +93,8 @@ include = [
 edition = "2021"
 authors = ["Yury Fedoseev <yfedoseev@gmail.com>"]
 license = "MIT OR Apache-2.0"
-description = "The fastest Rust PDF library — 0.8ms mean, 5× faster than the industry leaders, 100% pass rate on 3,830 real-world PDFs. Text extraction, Markdown/HTML conversion, PDF creation and editing."
-repository = "https://github.com/yfedoseev/pdf_oxide"
-homepage = "https://oxide.fyi"
-documentation = "https://pdf.oxide.fyi/docs/getting-started/rust"
+description = "Independent PDF library fork with an optional pure Rust Little CMS backend"
+repository = "https://github.com/yibiao-h/press-pdf"
 readme = "README.md"
 keywords = ["pdf", "text-extraction", "pdf-parser", "pdf-to-markdown", "document-parser"]
 categories = ["parsing", "text-processing"]

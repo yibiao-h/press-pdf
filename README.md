@@ -1,3 +1,15 @@
+# Press PDF
+
+An independent fork of [PDFOxide 0.3.78](https://github.com/yfedoseev/pdf_oxide/tree/v0.3.78). This is not the official project and has no upstream endorsement. The Git-only package is named `press-pdf`. Its Rust library keeps the `pdf_oxide` import path for source compatibility. The original project documentation and links follow below.
+
+Enable `icc-lcms` for the pure Rust [lcms](https://crates.io/crates/lcms) backend on Rust 1.89 or newer. It supports RGB, grayscale and CMYK input, CMYK retargeting, sRGB to CMYK, rendering intents and black point compensation. For this backend alone, disable default features and enable `rendering,legacy-crypto,icc-lcms`. Existing defaults still select qcms. If features are combined, the order is `icc-lcms2` (C), `icc-lcms` (Rust), then `icc-qcms`.
+
+```sh
+cargo test --locked -p press-pdf --no-default-features --features rendering,legacy-crypto,icc-lcms,test-support --test test_46_round7_icc_retargeting --test test_render_output_intent
+```
+
+## Upstream documentation
+
 # PDFOxide - The Fastest PDF Toolkit for 20 Languages — Python, Rust, Go, JS/TS, C#, Java, Kotlin, Swift, C++ & more, plus CLI & AI
 
 > **New in v0.3.69 — eleven new language bindings.** PDFOxide now ships idiomatic bindings for **C++, Swift, Kotlin, Dart, R, Julia, Zig, Scala, Clojure, Objective-C, and Elixir**, each built over the stable C ABI with its own CI workflow, api-coverage tests, and runnable examples. That brings the toolkit to **20 languages** (Rust core + 19 bindings). Want another language? [Open an issue](https://github.com/yfedoseev/pdf_oxide/issues/new) and tell us.
