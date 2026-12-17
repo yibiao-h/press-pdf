@@ -24,7 +24,8 @@ ignored = [
     # WASM-only runtime deps (gated on `wasm` feature)
     "getrandom_02",
     "web-sys",
-    # Press-grade ICC backend (gated on `icc-lcms2` feature)
+    # Press-grade ICC backends (activated through features)
+    "lcms",
     "lcms2",
 ]
 ignored-paths = [
@@ -238,6 +239,8 @@ qcms = { version = "0.3", optional = true }
 # prepress / packaging consumers turn this on; library embedders
 # targeting WASM or C# AOT stay on the qcms default.
 lcms2 = { version = "6", optional = true }
+# The optional pure Rust port requires Rust 1.89. Keep the default at 1.88.
+lcms = { version = "0.1.2", optional = true }
 
 # Math and algorithms
 ndarray = { version = "0.17", optional = true, features = ["std"] }
@@ -375,8 +378,6 @@ fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]
 
 # Real ICC colour management.
 #
-# Three modes:
-#
 #  - `icc-qcms` (default, via the `icc` alias): pure-Rust Firefox-derived
 #    colour engine. CMYK→RGB through the embedded profile, no CMYK→CMYK
 #    retargeting, no Black Point Compensation. Pure Rust so WASM and
@@ -387,14 +388,17 @@ fips = ["dep:aws-lc-rs", "aws-lc-rs/fips"]
 #    profile-mismatch gap for prepress/packaging workloads), BPC, and
 #    per-intent dispatch the spec asks for. Drags in lcms2-sys (C).
 #
-#  - both: when both `icc-qcms` and `icc-lcms2` are enabled the active
-#    backend is lcms2 — it's the strict superset.
+#  - `icc-lcms`: opt into the pure Rust Little CMS port, including
+#    CMYK output, rendering intents and black point compensation.
+#
+# If multiple backends are enabled, prefer icc-lcms2, then icc-lcms, then icc-qcms.
 #
 # Backwards-compat alias: `icc` resolves to `icc-qcms`. Users who built
 # with `--features icc` keep the same behaviour and the same dep graph.
 icc = ["icc-qcms"]
 icc-qcms = ["dep:qcms"]
 icc-lcms2 = ["dep:lcms2"]
+icc-lcms = ["dep:lcms"]
 
 # Gate MD5 key-derivation (R≤4 PDF Standard Security) and RC4 cipher
 # behind this feature. Default-on so existing users keep full R≤4 read/write

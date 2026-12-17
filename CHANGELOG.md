@@ -2,6 +2,12 @@
 
 All notable changes to PDFOxide are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Enable `icc-lcms` for pure Rust ICC conversion, CMYK retargeting and sRGB-to-CMYK separation with rendering intents and black point compensation. This optional backend requires Rust 1.89 or newer. Existing default features are unchanged.
+
 ## [0.3.78] - 2026-09-09
 
 > Correctness under audit: 144 defects across rendering, text, reading order, files and colour

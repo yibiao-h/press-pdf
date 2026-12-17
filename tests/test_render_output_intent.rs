@@ -12,7 +12,10 @@
 //! driven render gives ~128 grey; an additive-clamp fallback gives the
 //! §10.3.5 value for the input CMYK.
 
-#![cfg(all(feature = "rendering", feature = "icc"))]
+#![cfg(all(
+    feature = "rendering",
+    any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")
+))]
 // Probe set grows across commits; the no-OutputIntent baseline
 // builder lands ahead of its consumer.
 #![allow(dead_code)]
@@ -1204,7 +1207,7 @@ fn output_intent_render_pixel_is_byte_exact_against_qcms_reference() {
 /// constant CLUT, so the four intents legitimately produce different
 /// shadow-region bytes.  Gated to qcms-only so the probe stays
 /// meaningful when the icc-lcms2 backend is also linked in.
-#[cfg(not(feature = "icc-lcms2"))]
+#[cfg(not(any(feature = "icc-lcms", feature = "icc-lcms2")))]
 #[test]
 fn output_intent_constant_clut_is_invariant_across_rendering_intents() {
     use pdf_oxide::color::{IccProfile, RenderingIntent, Transform};
@@ -2174,7 +2177,7 @@ fn qa_round4_thousand_rgb_paints_through_default_rgb_build_one_transform() {
 /// under the lcms2 backend would correctly flip it RED — that's
 /// the gap closure documented at
 /// `HONEST_GAP_DEVICEN_PROCESS_ICC_PROFILE_MISMATCH_R7`.
-#[cfg(not(feature = "icc-lcms2"))]
+#[cfg(not(any(feature = "icc-lcms", feature = "icc-lcms2")))]
 #[test]
 fn qa_round3_qcms_030_treats_cmyk_intent_as_informational() {
     use pdf_oxide::color::{IccProfile, RenderingIntent, Transform};

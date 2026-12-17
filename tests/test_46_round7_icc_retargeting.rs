@@ -367,7 +367,10 @@ fn build_devicen_iccbased_fixture(icc: &[u8], process_icc: &[u8]) -> Vec<u8> {
 // These match round 5's A1 expected bytes.
 // ===========================================================================
 
-#[cfg(all(feature = "icc-qcms", not(feature = "icc-lcms2")))]
+#[cfg(all(
+    feature = "icc-qcms",
+    not(any(feature = "icc-lcms", feature = "icc-lcms2"))
+))]
 #[test]
 fn r7_icc_qcms_only_preserves_round5_natural_form_byte_exact() {
     let icc = build_bidirectional_cmyk_icc(SyntheticCmykProfileParams {
@@ -576,7 +579,7 @@ fn r7_icc_lcms2_cross_profile_retarget_byte_exact() {
 // profile bytewise.
 // ===========================================================================
 
-#[cfg(feature = "icc-lcms2")]
+#[cfg(any(feature = "icc-lcms", feature = "icc-lcms2"))]
 #[test]
 fn r7_icc_lcms2_identity_retarget_falls_back_to_natural_form_byte_exact() {
     let icc = build_bidirectional_cmyk_icc(SyntheticCmykProfileParams {
@@ -613,23 +616,9 @@ fn r7_icc_lcms2_identity_retarget_falls_back_to_natural_form_byte_exact() {
 
 #[test]
 fn r7_backend_capability_self_report_matches_features() {
-    let cap = pdf_oxide::color::active_backend_supports_cmyk_retarget();
-    #[cfg(feature = "icc-lcms2")]
-    assert!(
-        cap,
-        "icc-lcms2 build must self-report CMYK→CMYK retarget capable. \
-         A regression to `false` indicates ActiveIccBackend was not \
-         resolved to Lcms2Backend at compile time."
-    );
-    #[cfg(not(feature = "icc-lcms2"))]
-    assert!(
-        !cap,
-        "non-icc-lcms2 build must self-report CMYK→CMYK retarget \
-         UNcapable. A regression to `true` would mean the QcmsBackend \
-         or NoOpBackend started lying about capability and \
-         extract_process_paint_cmyk could enter a code path that \
-         panics on Infallible."
-    );
+    let expected = cfg!(any(feature = "icc-lcms", feature = "icc-lcms2"));
+    assert_eq!(pdf_oxide::color::active_backend_supports_cmyk_retarget(), expected);
+    assert_eq!(pdf_oxide::color::active_backend_supports_srgb_to_cmyk(), expected);
 }
 
 // ===========================================================================
@@ -868,9 +857,14 @@ fn r7_backend_name_matches_active_features() {
     let name = pdf_oxide::color::backend::active_backend_name();
     #[cfg(feature = "icc-lcms2")]
     assert_eq!(name, "lcms2");
-    #[cfg(all(feature = "icc-qcms", not(feature = "icc-lcms2")))]
+    #[cfg(all(feature = "icc-lcms", not(feature = "icc-lcms2")))]
+    assert_eq!(name, "lcms");
+    #[cfg(all(
+        feature = "icc-qcms",
+        not(any(feature = "icc-lcms", feature = "icc-lcms2"))
+    ))]
     assert_eq!(name, "qcms");
-    #[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+    #[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
     assert_eq!(name, "noop");
 }
 
@@ -1288,7 +1282,10 @@ fn r7_intent_default_no_ri_falls_to_rel_colorimetric_byte_exact() {
 //        not the CMYK→CMYK retarget the round-7 wiring touches.
 // ---------------------------------------------------------------------------
 
-#[cfg(all(feature = "icc-qcms", not(feature = "icc-lcms2")))]
+#[cfg(all(
+    feature = "icc-qcms",
+    not(any(feature = "icc-lcms", feature = "icc-lcms2"))
+))]
 #[test]
 fn r7_intent_under_qcms_only_falls_to_natural_form_byte_exact() {
     let dst = build_bidirectional_cmyk_icc(SyntheticCmykProfileParams {
@@ -1322,7 +1319,7 @@ fn r7_intent_under_qcms_only_falls_to_natural_form_byte_exact() {
 
 // Same probe under no-CMM build — the §10.3.5 fallback fires at the
 // consumer, the process-paint extractor returns natural form unchanged.
-#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
 #[test]
 fn r7_intent_under_no_cmm_falls_to_natural_form_byte_exact() {
     let dst = build_bidirectional_cmyk_icc(SyntheticCmykProfileParams {
@@ -1429,4 +1426,69 @@ fn r7_icc_lcms2_retarget_transform_caches_per_profile_pair() {
          not free). Built {built} times — the per-renderer retarget \
          cache regressed."
     );
+}
+
+#[cfg(any(feature = "icc-lcms", feature = "icc-lcms2"))]
+#[test]
+fn test_lcms_packed_sources_and_cmyk_destinations() {
+    use pdf_oxide::color::{
+        CmykRetargetTransform, IccProfile, RenderingIntent, SrgbToCmykTransform, Transform,
+    };
+    use std::sync::Arc;
+
+    let profile = |l_byte, dest_cmyk| {
+        let bytes = build_bidirectional_cmyk_icc(SyntheticCmykProfileParams { l_byte, dest_cmyk });
+        Arc::new(IccProfile::parse(bytes, 4).unwrap())
+    };
+    let src = profile(135, (200, 50, 20, 30));
+    let dst = profile(185, (60, 120, 45, 10));
+    let intent = RenderingIntent::RelativeColorimetric;
+    let screen = Transform::new_srgb_target(src.clone(), intent);
+    let rgb = screen.convert_cmyk_pixel(30, 70, 90, 15);
+    // The optimiser pins the paper white endpoint even with a constant LUT.
+    assert_eq!(screen.convert_cmyk_pixel(0, 0, 0, 0), [255; 3]);
+    assert_ne!(rgb, [255; 3]);
+    assert_eq!(screen.convert_cmyk_buffer(&[30, 70, 90, 15, 200, 50, 2, 3]), rgb.repeat(2));
+    assert!(screen.convert_cmyk_buffer(&[]).is_empty());
+
+    let pdf = build_devicen_iccbased_fixture(dst.bytes(), src.bytes());
+    let doc = PdfDocument::from_bytes(pdf).unwrap();
+    let plates = render_separations(&doc, 0, 72).unwrap();
+    // Half coverage of the constant destination over [102, 0, 0, 0].
+    let actual = ["Cyan", "Magenta", "Yellow", "Black"].map(|name| centre(plate(&plates, name)));
+    for (value, expected) in actual.into_iter().zip([81, 60, 23, 5]) {
+        assert!(value.abs_diff(expected) <= 1, "rendered plates: {actual:?}");
+    }
+
+    let retarget = CmykRetargetTransform::new(src, dst.clone(), intent).unwrap();
+    let separate = SrgbToCmykTransform::new(dst, intent).unwrap();
+    let expected = [60, 120, 45, 10].map(|v| v as f32 / 255.0);
+    assert_eq!(retarget.retarget_pixel([0.5; 4]), expected);
+    assert_eq!(separate.convert_pixel([0.5; 3]), expected);
+}
+
+#[cfg(all(feature = "icc-lcms", not(feature = "icc-lcms2")))]
+#[test]
+fn test_lcms_rgb_and_gray_buffers_use_whole_pixels() {
+    use lcms::api::Profile;
+    use pdf_oxide::color::{IccProfile, RenderingIntent, Transform};
+    use std::sync::Arc;
+
+    let transform = |profile: Profile, components| {
+        let icc = IccProfile::parse(profile.save().unwrap(), components).unwrap();
+        use pdf_oxide::color::backend::{IccBackend, LcmsBackend, TransformFlags};
+        let intent = RenderingIntent::RelativeColorimetric;
+        assert!(
+            LcmsBackend::build_srgb_transform(&icc, intent, TransformFlags::default()).is_some()
+        );
+        Transform::new_srgb_target(Arc::new(icc), intent)
+    };
+    let rgb = transform(Profile::srgb(), 3);
+    let bytes = [13, 20, 30, 43, 55, 67];
+    assert_eq!(rgb.convert_rgb_buffer(&bytes), bytes);
+    assert!(rgb.convert_rgb_buffer(&[]).is_empty());
+    // Incomplete pixels must not be sent to a transform that requires whole pixels.
+    assert_eq!(rgb.convert_rgb_buffer(&[13, 20]), [13, 20]);
+    let gray = transform(Profile::gray(), 1);
+    assert_eq!(gray.convert_gray_buffer(&[0, 255]), [0, 0, 0, 255, 255, 255]);
 }

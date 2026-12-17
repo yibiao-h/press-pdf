@@ -1,6 +1,6 @@
 //! ICC colour-management backend abstraction.
 //!
-//! Two backends ship behind feature flags:
+//! Three backends ship behind feature flags:
 //!
 //!  - `QcmsBackend` (`icc-qcms`, the default): Firefox's pure-Rust
 //!    qcms 0.3 engine. Covers source-profile → sRGB conversion for
@@ -17,16 +17,24 @@
 //!    opt-in; consumers building for WASM or C# AOT keep the qcms
 //!    default.
 //!
-//! At most one backend is active per build. When both features are
-//! enabled, lcms2 wins — it's the strict capability superset.
+//!  - `LcmsBackend` (`icc-lcms`, opt-in) uses the pure Rust `lcms` crate
+//!    for packed Gray/RGB/CMYK input, CMYK retargeting and RGB separation.
+//!
+//! When Cargo unifies multiple features, the active backend is selected
+//! in this order: `icc-lcms2`, `icc-lcms`, `icc-qcms`, then the no-CMM fallback.
 //!
 //! The [`IccBackend`] trait shape exists so the rest of `crate::color`
-//! never imports `qcms` or `lcms2` directly: every call site goes
+//! never imports a colour engine directly: every call site goes
 //! through [`Transform`](super::Transform) which is built on top of
 //! `ActiveIccBackend`. This keeps `color.rs` free of backend cfg
-//! gates and confines the qcms/lcms2 differences to this file.
+//! gates and confines backend selection to this file.
 
 use super::{IccProfile, RenderingIntent};
+
+#[cfg(feature = "icc-lcms")]
+mod rust_lcms;
+#[cfg(feature = "icc-lcms")]
+pub use rust_lcms::{LcmsBackend, ToCmyk as LcmsToCmyk, ToSrgb as LcmsToSrgb};
 
 /// Transform-construction flags. Mirrors the lcms2 CMM's flag set; the
 /// qcms backend reads only the bits it can honour and treats the rest
@@ -58,7 +66,7 @@ impl TransformFlags {
 ///    backend supports it; the qcms 0.3 baseline only supports this.
 ///  - **CMYK → CMYK retargeting** for DeviceN /Process /ICCBased
 ///    paints whose embedded profile differs from the document
-///    OutputIntent profile. Only lcms2 supports this — qcms 0.3 has
+///    OutputIntent profile. Both Little CMS backends support this. qcms 0.3 has
 ///    no CMYK output side. The retargeting flows through the Lab PCS
 ///    (CMYK → Lab via source AToB, Lab → CMYK via destination BToA),
 ///    which is the canonical press path.
@@ -589,7 +597,7 @@ pub use lcms2_impl::{
 };
 
 // ============================================================================
-// NoOpBackend — fallback when neither icc-qcms nor icc-lcms2 is enabled.
+// NoOpBackend — fallback when no ICC engine is enabled.
 // ============================================================================
 
 /// No-CMM backend. Every `build_*` returns `None` so call sites in
@@ -597,10 +605,10 @@ pub use lcms2_impl::{
 /// additive-clamp formula. This is the path WASM / C# AOT consumers
 /// hit when they build with `--no-default-features` and don't opt
 /// into either ICC feature.
-#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
 pub struct NoOpBackend;
 
-#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
 mod noop_impl {
     use super::*;
 
@@ -662,32 +670,33 @@ mod noop_impl {
     }
 }
 
-#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
 pub use noop_impl::{
     CmykRetarget as NoOpCmykRetarget, SrgbToCmykTransform as NoOpSrgbToCmykTransform,
     SrgbTransform as NoOpSrgbTransform,
 };
 
 // ============================================================================
-// ActiveIccBackend — compile-time selection. lcms2 wins when both are on.
+// ActiveIccBackend — compile-time selection.
 // ============================================================================
-
-// ActiveIccBackend: the backend the rest of `crate::color` dispatches
-// through. Resolved at compile time from the feature flag combination:
-//   icc-lcms2                          → Lcms2Backend
-//   icc-qcms (and not icc-lcms2)      → QcmsBackend
-//   neither                            → NoOpBackend
 
 /// Active ICC backend (compile-time selected — see module docs).
 #[cfg(feature = "icc-lcms2")]
 pub type ActiveIccBackend = Lcms2Backend;
 
 /// Active ICC backend (compile-time selected — see module docs).
-#[cfg(all(feature = "icc-qcms", not(feature = "icc-lcms2")))]
+#[cfg(all(feature = "icc-lcms", not(feature = "icc-lcms2")))]
+pub type ActiveIccBackend = LcmsBackend;
+
+/// Active ICC backend (compile-time selected — see module docs).
+#[cfg(all(
+    feature = "icc-qcms",
+    not(any(feature = "icc-lcms", feature = "icc-lcms2"))
+))]
 pub type ActiveIccBackend = QcmsBackend;
 
 /// Active ICC backend (compile-time selected — see module docs).
-#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+#[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
 pub type ActiveIccBackend = NoOpBackend;
 
 /// Backend-name diagnostic for `Debug` output and the
@@ -697,11 +706,18 @@ pub const fn active_backend_name() -> &'static str {
     {
         "lcms2"
     }
-    #[cfg(all(feature = "icc-qcms", not(feature = "icc-lcms2")))]
+    #[cfg(all(feature = "icc-lcms", not(feature = "icc-lcms2")))]
+    {
+        "lcms"
+    }
+    #[cfg(all(
+        feature = "icc-qcms",
+        not(any(feature = "icc-lcms", feature = "icc-lcms2"))
+    ))]
     {
         "qcms"
     }
-    #[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms2")))]
+    #[cfg(not(any(feature = "icc-qcms", feature = "icc-lcms", feature = "icc-lcms2")))]
     {
         "noop"
     }

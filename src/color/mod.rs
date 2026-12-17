@@ -18,11 +18,11 @@
 //! 2. **Rendering intent** — PDF-spec names → CMM-friendly enum. Used
 //!    everywhere a colour conversion is performed (images, text, vector
 //!    rendering). Default per §8.6.5.8 is `RelativeColorimetric`.
-//! 3. **Backend abstraction** — see [`backend`]. Two CMMs ship behind
-//!    feature flags: `icc-qcms` (pure-Rust default) and `icc-lcms2`
-//!    (press-grade, opt-in C dep). Call sites in this module dispatch
+//! 3. **Backend abstraction** — see [`backend`]. Choose `icc-qcms` (default),
+//!    `icc-lcms` (pure Rust with CMYK output) or `icc-lcms2` (C Little CMS).
+//!    Call sites in this module dispatch
 //!    through [`backend::ActiveIccBackend`] so the rest of the codebase
-//!    never imports qcms or lcms2 directly.
+//!    never imports the colour engines directly.
 //! 4. **Transforms** — [`Transform`] (source-profile → sRGB) and
 //!    [`CmykRetargetTransform`] (CMYK → CMYK retargeting via the
 //!    destination profile's BToA, when the active backend supports
@@ -216,7 +216,7 @@ impl IccProfile {
 /// A compiled source-profile → sRGB transform for a given intent.
 ///
 /// Inner representation is whatever [`backend::ActiveIccBackend`]
-/// resolves to at compile time: real qcms or lcms2 work when the
+/// resolves to at compile time: a colour engine when the
 /// matching feature is enabled, otherwise the transform is a thin
 /// wrapper around the ISO 32000-1 §10.3.5 additive-clamp formula so
 /// the API stays the same whether or not a CMM is linked in.
@@ -233,7 +233,7 @@ pub struct Transform {
 
 impl Transform {
     /// Build a source→sRGB transform for the given profile and intent.
-    /// When a backend is linked in (qcms or lcms2), the embedded
+    /// When a backend is linked in, the embedded
     /// profile is compiled into a real colourimetric transform;
     /// otherwise the transform is a thin wrapper around the §10.3.5
     /// additive-clamp fallback.
@@ -365,7 +365,7 @@ impl std::fmt::Debug for Transform {
 /// Black Point Compensation. The output is the same colour the press
 /// would produce if the press were the destination profile.
 ///
-/// Only the `icc-lcms2` backend can construct one of these — qcms 0.3
+/// Both Little CMS backends can construct one of these. qcms 0.3
 /// has no CMYK output path. Under the qcms default the constructor
 /// returns `None` and `extract_process_paint_cmyk` falls through to
 /// the round-5 "natural form" reading. See
@@ -451,7 +451,7 @@ impl std::fmt::Debug for CmykRetargetTransform {
 /// fallback. Compile-time constant so dead-code elimination keeps the
 /// qcms-only build's hot path inlined.
 pub const fn active_backend_supports_cmyk_retarget() -> bool {
-    cfg!(feature = "icc-lcms2")
+    cfg!(any(feature = "icc-lcms", feature = "icc-lcms2"))
 }
 
 /// A compiled sRGB → destination-CMYK transform.
@@ -464,7 +464,7 @@ pub const fn active_backend_supports_cmyk_retarget() -> bool {
 /// colour space; §11.3.4 is the per-pixel compositing computation that
 /// runs inside it).
 ///
-/// Only `icc-lcms2` builds construct a real CMM transform. Under
+/// Both Little CMS backends construct a real CMM transform. Under
 /// `icc-qcms` or no-CMM builds the constructor returns `None`; the
 /// call site at `mirror_rgb_paint_into_sidecar` falls through to the
 /// §10.3.5 inverse `(C, M, Y) = (1-R, 1-G, 1-B)` with `K = 0`. The
@@ -533,7 +533,7 @@ impl std::fmt::Debug for SrgbToCmykTransform {
 /// fallback). Compile-time constant so the rendering hot path can be
 /// branched at the call site without a runtime check.
 pub const fn active_backend_supports_srgb_to_cmyk() -> bool {
-    cfg!(feature = "icc-lcms2")
+    cfg!(any(feature = "icc-lcms", feature = "icc-lcms2"))
 }
 
 /// sRGB of each corner of the DeviceCMYK unit cube, indexed `c<<3 | m<<2 | y<<1 | k`.
@@ -897,10 +897,8 @@ mod tests {
 
     #[test]
     fn active_backend_retarget_capability_matches_feature() {
-        let cap = active_backend_supports_cmyk_retarget();
-        #[cfg(feature = "icc-lcms2")]
-        assert!(cap, "icc-lcms2 build must report retarget capable");
-        #[cfg(not(feature = "icc-lcms2"))]
-        assert!(!cap, "non-lcms2 build must report retarget UNcapable");
+        let expected = cfg!(any(feature = "icc-lcms", feature = "icc-lcms2"));
+        assert_eq!(active_backend_supports_cmyk_retarget(), expected);
+        assert_eq!(active_backend_supports_srgb_to_cmyk(), expected);
     }
 }
